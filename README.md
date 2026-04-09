@@ -1,5 +1,17 @@
-# Vue 3 + Vite
+# Academic Web
 
-This template should help get you started developing with Vue 3 in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+## Common commands
+- `npm run dev`: local development
+- `npm run build`: production build
+- `npm run start`: serve built assets
+- `npm run lint`: code style check
+- `npm run format:check`: formatting check
 
-Learn more about IDE Support for Vue in the [Vue Docs Scaling up Guide](https://vuejs.org/guide/scaling-up/tooling.html#ide-support).
+## Environment variables
+Copy `.env.example` to your target `.env.*` file and fill values:
+- `VITE_API_BASE_URL`
+- `VITE_OMISE_PUBLIC_KEY`
+- `VITE_APP_LOG_ENDPOINT` (optional, for frontend error reporting)
+
+## Engineering conventions
+See `docs/ENGINEERING_GUIDE.md`.

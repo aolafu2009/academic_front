@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useRouter } from "vue-router"
 import { logout } from "../services/authApi"
 import { clearAuth, getCurrentUser } from "../utils/authStorage"
+import { validateCreateCoursePayload } from "../validators/courseValidator"
 import {
   createBill,
   createCourse,
@@ -123,13 +124,18 @@ async function submitCourse() {
   globalMessage.value = ""
 
   try {
-    await createCourse({
+    const validation = validateCreateCoursePayload({
       course_name: courseForm.course_name.trim(),
-      student_id: Number(courseForm.student_id),
-      studet_id: Number(courseForm.student_id),
+      student_id: courseForm.student_id,
       fee: String(courseForm.fee).trim(),
       course_month: String(courseForm.course_month).trim()
     })
+    if (!validation.valid) {
+      globalError.value = validation.message
+      return
+    }
+
+    await createCourse(validation.data)
 
     globalMessage.value = "课程创建成功。"
     courseForm.course_name = ""

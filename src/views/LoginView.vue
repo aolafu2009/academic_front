@@ -3,6 +3,7 @@ import { reactive, ref } from "vue"
 import { useRouter } from "vue-router"
 import { login } from "../services/authApi"
 import { saveAuth } from "../utils/authStorage"
+import { validateLoginPayload } from "../validators/authValidator"
 
 const router = useRouter()
 
@@ -19,10 +20,16 @@ async function handleLogin() {
   loading.value = true
 
   try {
-    const response = await login({
+    const validation = validateLoginPayload({
       username: form.username.trim(),
       password: form.password
     })
+    if (!validation.valid) {
+      errorMessage.value = validation.message
+      return
+    }
+
+    const response = await login(validation.data)
 
     saveAuth(response)
     router.replace("/")

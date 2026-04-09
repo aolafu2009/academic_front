@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Environment files (keep examples only)
+.env
+.env.*
+!.env.example
+
+# Private delivery docs (do not commit)
+private-docs/

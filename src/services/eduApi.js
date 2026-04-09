@@ -1,7 +1,5 @@
 import axios from "axios"
 import http from "./http"
-
-const DEFAULT_OMISE_PUBLIC_KEY = "pkey_test_67abckdrkt1iryyc13l"
 const OMISE_TOKEN_URL = "https://vault.omise.co/tokens"
 
 function extractList(payload) {
@@ -56,7 +54,7 @@ export async function createBill(courseId, studentId) {
 }
 
 export async function createOmiseToken(
-  publicKey = import.meta.env.VITE_OMISE_PUBLIC_KEY || DEFAULT_OMISE_PUBLIC_KEY
+  publicKey = import.meta.env.VITE_OMISE_PUBLIC_KEY
 ) {
   if (!publicKey) {
     throw new Error("缺少 OMISE 公钥配置，请设置 VITE_OMISE_PUBLIC_KEY。")

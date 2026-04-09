@@ -1,6 +1,9 @@
-import { createApp } from 'vue'
-import App from './App.vue'
-import router from './router'
-import './style.css'
+import { createApp } from "vue"
+import App from "./App.vue"
+import router from "./router"
+import { registerGlobalErrorHandlers } from "./plugins/errorHandler"
+import "./style.css"
 
-createApp(App).use(router).mount('#app')
+const app = createApp(App)
+registerGlobalErrorHandlers(app)
+app.use(router).mount("#app")
