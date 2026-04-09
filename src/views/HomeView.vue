@@ -1,0 +1,387 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
+import { useRouter } from "vue-router"
+import { logout } from "../services/authApi"
+import { clearAuth, getCurrentUser } from "../utils/authStorage"
+import {
+  createBill,
+  createCourse,
+  createOmiseToken,
+  extractMessage,
+  fetchBills,
+  fetchCourses,
+  payBill,
+  searchStudentsByName
+} from "../services/eduApi"
+
+const router = useRouter()
+const user = getCurrentUser()
+const DEFAULT_PAYMENT_PROVIDER = "omise"
+const logoutLoading = ref(false)
+const globalMessage = ref("")
+const globalError = ref("")
+
+const courses = ref([])
+const bills = ref([])
+const students = ref([])
+const studentsLoading = ref(false)
+const studentKeyword = ref("")
+const dashboardLoading = ref(false)
+const courseActionLoadingId = ref(null)
+const billPayLoadingNo = ref("")
+let studentSearchTimer = null
+let studentSearchRequestId = 0
+
+const courseForm = reactive({
+  course_name: "",
+  student_id: "",
+  fee: "",
+  course_month: "202604"
+})
+
+const userType = computed(() => Number(user?.user_type))
+const isTeacher = computed(() => userType.value === 2)
+const isStudent = computed(() => userType.value === 3)
+
+async function handleLogout() {
+  logoutLoading.value = true
+  globalError.value = ""
+
+  try {
+    await logout()
+  } catch (error) {
+    globalError.value =
+      error?.response?.data?.message || "退出接口调用失败，已清理本地登录信息。"
+  } finally {
+    clearAuth()
+    logoutLoading.value = false
+    router.replace("/login")
+  }
+}
+
+function normalizeAmount(value) {
+  const n = Number(value)
+  if (Number.isNaN(n)) return value || "-"
+  return n.toLocaleString("zh-CN")
+}
+
+function billStatusText(status) {
+  if (Number(status) === 2) return "已支付"
+  if (Number(status) === 1) return "待支付"
+  return `状态${status ?? "-"}`
+}
+
+function getBillNo(bill) {
+  return bill.bill_no || bill.billNo || bill.no || `${bill.id || ""}`
+}
+
+function formatPaidAt(value) {
+  if (!value) return "-"
+  const time = new Date(value)
+  if (Number.isNaN(time.getTime())) return value
+  return time.toLocaleString("zh-CN")
+}
+
+async function loadDashboardData() {
+  dashboardLoading.value = true
+  globalError.value = ""
+
+  try {
+    const [courseList, billList] = await Promise.all([fetchCourses(), fetchBills()])
+    courses.value = courseList
+    bills.value = billList
+  } catch (error) {
+    globalError.value = extractMessage(error, "加载首页数据失败。")
+  } finally {
+    dashboardLoading.value = false
+  }
+}
+
+async function loadStudents(keyword = "") {
+  const currentRequestId = ++studentSearchRequestId
+  studentsLoading.value = true
+  globalError.value = ""
+
+  try {
+    const result = await searchStudentsByName(keyword.trim())
+    if (currentRequestId === studentSearchRequestId) {
+      students.value = result
+    }
+  } catch (error) {
+    if (currentRequestId === studentSearchRequestId) {
+      globalError.value = extractMessage(error, "学生列表加载失败。")
+    }
+  } finally {
+    if (currentRequestId === studentSearchRequestId) {
+      studentsLoading.value = false
+    }
+  }
+}
+
+async function submitCourse() {
+  globalError.value = ""
+  globalMessage.value = ""
+
+  try {
+    await createCourse({
+      course_name: courseForm.course_name.trim(),
+      student_id: Number(courseForm.student_id),
+      studet_id: Number(courseForm.student_id),
+      fee: String(courseForm.fee).trim(),
+      course_month: String(courseForm.course_month).trim()
+    })
+
+    globalMessage.value = "课程创建成功。"
+    courseForm.course_name = ""
+    courseForm.fee = ""
+    await loadDashboardData()
+  } catch (error) {
+    globalError.value = extractMessage(error, "课程创建失败。")
+  }
+}
+
+async function handleCreateBill(course) {
+  const courseId = course?.id
+  const studentId = Number(course?.student_id ?? course?.student?.id)
+  if (!courseId) return
+  if (!studentId) {
+    globalError.value = "课程缺少学生信息，无法创建账单。"
+    return
+  }
+
+  courseActionLoadingId.value = courseId
+  globalError.value = ""
+  globalMessage.value = ""
+
+  try {
+    await createBill(courseId, studentId)
+    globalMessage.value = `课程「${course.course_name || courseId}」账单创建成功。`
+    await loadDashboardData()
+  } catch (error) {
+    globalError.value = extractMessage(error, "创建账单失败。")
+  } finally {
+    courseActionLoadingId.value = null
+  }
+}
+
+async function handlePayBill(bill) {
+  const billNo = getBillNo(bill)
+  if (!billNo) return
+
+  billPayLoadingNo.value = billNo
+  globalError.value = ""
+  globalMessage.value = ""
+
+  try {
+    let omiseToken = ""
+    if (DEFAULT_PAYMENT_PROVIDER === "omise") {
+      omiseToken = await createOmiseToken()
+    }
+    await payBill(billNo, DEFAULT_PAYMENT_PROVIDER, omiseToken)
+    globalMessage.value = `账单 ${billNo} 支付发起成功。`
+    await loadDashboardData()
+  } catch (error) {
+    globalError.value = extractMessage(error, "账单支付失败。")
+  } finally {
+    billPayLoadingNo.value = ""
+  }
+}
+
+onMounted(async () => {
+  await loadDashboardData()
+  if (isTeacher.value) {
+    await loadStudents()
+  }
+})
+
+watch(
+  studentKeyword,
+  (keyword) => {
+    if (!isTeacher.value) return
+
+    if (studentSearchTimer) {
+      clearTimeout(studentSearchTimer)
+    }
+
+    studentSearchTimer = setTimeout(() => {
+      loadStudents(keyword)
+    }, 300)
+  },
+  { flush: "post" }
+)
+
+onBeforeUnmount(() => {
+  if (studentSearchTimer) {
+    clearTimeout(studentSearchTimer)
+  }
+})
+</script>
+
+<template>
+  <div class="dashboard-wrap">
+    <header class="dashboard-header">
+      <div>
+        <h1 class="dashboard-title">教务系统</h1>
+        <p class="user-info">
+          当前用户：
+          <strong>{{ user?.name || user?.username || "用户" }}</strong>
+          （{{ isTeacher ? "老师" : isStudent ? "学生" : "未知角色" }}）
+        </p>
+      </div>
+      <button class="btn btn-danger btn-inline" :disabled="logoutLoading" @click="handleLogout">
+        {{ logoutLoading ? "退出中..." : "退出登录" }}
+      </button>
+    </header>
+
+    <p v-if="globalMessage" class="success">{{ globalMessage }}</p>
+    <p v-if="globalError" class="error">{{ globalError }}</p>
+    <p v-if="dashboardLoading" class="subtle-text">数据加载中...</p>
+
+    <template v-if="isTeacher">
+      <section class="panel">
+        <h2 class="panel-title">创建课程</h2>
+        <form class="grid-form" @submit.prevent="submitCourse">
+          <div class="form-item">
+            <label class="form-label" for="course-name">课程名称</label>
+            <input
+              id="course-name"
+              v-model="courseForm.course_name"
+              class="form-input"
+              placeholder="例如：数学"
+              required
+            />
+          </div>
+
+          <div class="form-item">
+            <label class="form-label" for="student-search-inline">学生姓名搜索</label>
+            <input
+              id="student-search-inline"
+              v-model="studentKeyword"
+              class="form-input"
+              placeholder="输入姓名关键字，例如 任"
+            />
+            <p v-if="studentsLoading" class="subtle-text">学生搜索中...</p>
+          </div>
+
+          <div class="form-item">
+            <label class="form-label" for="student-id">选择学生</label>
+            <select id="student-id" v-model="courseForm.student_id" class="form-input" required>
+              <option disabled value="">请选择学生</option>
+              <option v-for="student in students" :key="student.id" :value="student.id">
+                {{ student.display_text || `${student.name} (ID: ${student.id})` }}
+              </option>
+            </select>
+            <p v-if="!studentsLoading && !students.length" class="subtle-text">
+              未找到匹配学生，请调整关键字后重试。
+            </p>
+          </div>
+
+          <div class="form-item">
+            <label class="form-label" for="fee">费用(单位分)</label>
+            <input
+              id="fee"
+              v-model="courseForm.fee"
+              class="form-input"
+              placeholder="例如：39900"
+              required
+            />
+          </div>
+
+          <div class="form-item">
+            <label class="form-label" for="course-month">课程月份</label>
+            <input
+              id="course-month"
+              v-model="courseForm.course_month"
+              class="form-input"
+              maxlength="6"
+              placeholder="YYYYMM，例如 202604"
+              required
+            />
+          </div>
+
+          <button class="btn btn-primary" type="submit">创建课程</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">课程列表</h2>
+        <table class="table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>课程名称</th>
+              <th>月份</th>
+              <th>费用</th>
+              <th>学生</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="course in courses" :key="course.id">
+              <td>{{ course.id }}</td>
+              <td>{{ course.course_name }}</td>
+              <td>{{ course.course_month }}</td>
+              <td>{{ normalizeAmount(course.fee) }}</td>
+              <td>{{ course.student?.name || `ID:${course.student_id ?? "-"}` }}</td>
+              <td>
+                <button
+                  class="btn btn-primary btn-small"
+                  :disabled="courseActionLoadingId === course.id"
+                  @click="handleCreateBill(course)"
+                >
+                  {{ courseActionLoadingId === course.id ? "创建中..." : "创建账单" }}
+                </button>
+              </td>
+            </tr>
+            <tr v-if="!courses.length">
+              <td colspan="6" class="empty">暂无课程</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </template>
+
+    <section class="panel">
+      <h2 class="panel-title">{{ isTeacher ? "我创建的账单" : isStudent ? "我的账单" : "账单列表" }}</h2>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>账单号</th>
+            <th>课程</th>
+            <th>月份</th>
+            <th>学生</th>
+            <th>金额</th>
+            <th>状态</th>
+            <th>支付时间</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="bill in bills" :key="bill.id || getBillNo(bill)">
+            <td>{{ getBillNo(bill) || "-" }}</td>
+            <td>{{ bill.course?.course_name || "-" }}</td>
+            <td>{{ bill.course?.course_month || "-" }}</td>
+            <td>{{ bill.student?.name || `ID:${bill.student_id ?? "-"}` }}</td>
+            <td>{{ normalizeAmount(bill.amount) }}</td>
+            <td>{{ billStatusText(bill.status) }}</td>
+            <td>{{ formatPaidAt(bill.paid_at) }}</td>
+            <td>
+              <button
+                v-if="isStudent && Number(bill.status) !== 2 && getBillNo(bill)"
+                class="btn btn-primary btn-small"
+                :disabled="billPayLoadingNo === getBillNo(bill)"
+                @click="handlePayBill(bill)"
+              >
+                {{ billPayLoadingNo === getBillNo(bill) ? "支付中..." : "去支付" }}
+              </button>
+              <span v-else class="subtle-text">-</span>
+            </td>
+          </tr>
+          <tr v-if="!bills.length">
+            <td colspan="8" class="empty">暂无账单</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</template>
