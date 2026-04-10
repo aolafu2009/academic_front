@@ -18,6 +18,7 @@ import {
 const router = useRouter()
 const user = getCurrentUser()
 const DEFAULT_PAYMENT_PROVIDER = "omise"
+const DEFAULT_PER_PAGE = 20
 const logoutLoading = ref(false)
 const globalMessage = ref("")
 const globalError = ref("")
@@ -30,6 +31,18 @@ const studentKeyword = ref("")
 const dashboardLoading = ref(false)
 const courseActionLoadingId = ref(null)
 const billPayLoadingNo = ref("")
+const coursePagination = reactive({
+  page: 1,
+  perPage: DEFAULT_PER_PAGE,
+  total: 0,
+  lastPage: 1
+})
+const billPagination = reactive({
+  page: 1,
+  perPage: DEFAULT_PER_PAGE,
+  total: 0,
+  lastPage: 1
+})
 let studentSearchTimer = null
 let studentSearchRequestId = 0
 
@@ -83,14 +96,37 @@ function formatPaidAt(value) {
   return time.toLocaleString("zh-CN")
 }
 
+function applyPagination(target, pagination) {
+  target.page = pagination?.page || 1
+  target.perPage = pagination?.perPage || DEFAULT_PER_PAGE
+  target.total = Number(pagination?.total || 0)
+  target.lastPage = pagination?.lastPage || 1
+}
+
+const canPrevCourse = computed(() => coursePagination.page > 1)
+const canNextCourse = computed(() => coursePagination.page < coursePagination.lastPage)
+const canPrevBill = computed(() => billPagination.page > 1)
+const canNextBill = computed(() => billPagination.page < billPagination.lastPage)
+
 async function loadDashboardData() {
   dashboardLoading.value = true
   globalError.value = ""
 
   try {
-    const [courseList, billList] = await Promise.all([fetchCourses(), fetchBills()])
-    courses.value = courseList
-    bills.value = billList
+    const [courseResult, billResult] = await Promise.all([
+      fetchCourses({
+        page: coursePagination.page,
+        perPage: coursePagination.perPage
+      }),
+      fetchBills({
+        page: billPagination.page,
+        perPage: billPagination.perPage
+      })
+    ])
+    courses.value = courseResult.items
+    bills.value = billResult.items
+    applyPagination(coursePagination, courseResult.pagination)
+    applyPagination(billPagination, billResult.pagination)
   } catch (error) {
     globalError.value = extractMessage(error, "加载首页数据失败。")
   } finally {
@@ -191,6 +227,18 @@ async function handlePayBill(bill) {
   } finally {
     billPayLoadingNo.value = ""
   }
+}
+
+async function changeCoursePage(nextPage) {
+  if (nextPage < 1 || nextPage > coursePagination.lastPage) return
+  coursePagination.page = nextPage
+  await loadDashboardData()
+}
+
+async function changeBillPage(nextPage) {
+  if (nextPage < 1 || nextPage > billPagination.lastPage) return
+  billPagination.page = nextPage
+  await loadDashboardData()
 }
 
 onMounted(async () => {
@@ -344,6 +392,26 @@ onBeforeUnmount(() => {
             </tr>
           </tbody>
         </table>
+        <div class="table-actions">
+          <button
+            class="btn btn-inline"
+            :disabled="dashboardLoading || !canPrevCourse"
+            @click="changeCoursePage(coursePagination.page - 1)"
+          >
+            上一页
+          </button>
+          <span class="subtle-text">
+            第 {{ coursePagination.page }} / {{ coursePagination.lastPage }} 页，共
+            {{ coursePagination.total }} 条
+          </span>
+          <button
+            class="btn btn-inline"
+            :disabled="dashboardLoading || !canNextCourse"
+            @click="changeCoursePage(coursePagination.page + 1)"
+          >
+            下一页
+          </button>
+        </div>
       </section>
     </template>
 
@@ -388,6 +456,26 @@ onBeforeUnmount(() => {
           </tr>
         </tbody>
       </table>
+      <div class="table-actions">
+        <button
+          class="btn btn-inline"
+          :disabled="dashboardLoading || !canPrevBill"
+          @click="changeBillPage(billPagination.page - 1)"
+        >
+          上一页
+        </button>
+        <span class="subtle-text">
+          第 {{ billPagination.page }} / {{ billPagination.lastPage }} 页，共
+          {{ billPagination.total }} 条
+        </span>
+        <button
+          class="btn btn-inline"
+          :disabled="dashboardLoading || !canNextBill"
+          @click="changeBillPage(billPagination.page + 1)"
+        >
+          下一页
+        </button>
+      </div>
     </section>
   </div>
 </template>

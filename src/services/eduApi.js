@@ -1,6 +1,8 @@
 import axios from "axios"
 import http from "./http"
 const OMISE_TOKEN_URL = "https://vault.omise.co/tokens"
+const DEFAULT_PER_PAGE = 20
+const MAX_PER_PAGE = 100
 
 function extractList(payload) {
   if (Array.isArray(payload)) return payload
@@ -20,9 +22,68 @@ function extractMessage(error, fallback) {
   )
 }
 
-export async function fetchCourses() {
-  const { data } = await http.get("/courses")
-  return extractList(data)
+function toPositiveInt(value, fallback) {
+  const parsed = Number.parseInt(value, 10)
+  if (Number.isNaN(parsed) || parsed <= 0) return fallback
+  return parsed
+}
+
+function normalizePerPage(value) {
+  const perPage = toPositiveInt(value, DEFAULT_PER_PAGE)
+  return Math.min(perPage, MAX_PER_PAGE)
+}
+
+function extractPagination(payload, page, perPage, itemCount) {
+  const candidates = [payload, payload?.data, payload?.meta].filter(Boolean)
+  const picked = candidates.find((item) => {
+    return (
+      item?.current_page !== undefined ||
+      item?.last_page !== undefined ||
+      item?.per_page !== undefined ||
+      item?.total !== undefined
+    )
+  })
+
+  if (!picked) {
+    return {
+      page,
+      perPage,
+      total: itemCount,
+      lastPage: 1
+    }
+  }
+
+  const normalizedPerPage = normalizePerPage(picked.per_page ?? perPage)
+  const total = Math.max(0, toPositiveInt(picked.total, itemCount))
+  const fallbackLastPage = Math.max(1, Math.ceil(total / normalizedPerPage))
+  return {
+    page: toPositiveInt(picked.current_page, page),
+    perPage: normalizedPerPage,
+    total,
+    lastPage: toPositiveInt(picked.last_page, fallbackLastPage)
+  }
+}
+
+function buildPaginatedListResponse(payload, options = {}) {
+  const page = toPositiveInt(options.page, 1)
+  const perPage = normalizePerPage(options.perPage ?? options.per_page)
+  const items = extractList(payload)
+  return {
+    items,
+    pagination: extractPagination(payload, page, perPage, items.length)
+  }
+}
+
+export async function fetchCourses(options = {}) {
+  const page = toPositiveInt(options.page, 1)
+  const perPage = normalizePerPage(options.perPage ?? options.per_page)
+  const { data } = await http.get("/courses", {
+    params: {
+      page,
+      per_page: perPage
+    }
+  })
+  return buildPaginatedListResponse(data, { page, perPage })
 }
 
 export async function createCourse(payload) {
@@ -40,9 +101,16 @@ export async function searchStudentsByName(name = "") {
   return extractList(data)
 }
 
-export async function fetchBills() {
-  const { data } = await http.get("/bills")
-  return extractList(data)
+export async function fetchBills(options = {}) {
+  const page = toPositiveInt(options.page, 1)
+  const perPage = normalizePerPage(options.perPage ?? options.per_page)
+  const { data } = await http.get("/bills", {
+    params: {
+      page,
+      per_page: perPage
+    }
+  })
+  return buildPaginatedListResponse(data, { page, perPage })
 }
 
 export async function createBill(courseId, studentId) {

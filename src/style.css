@@ -197,6 +197,14 @@ body {
   color: #6b7280;
 }
 
+.table-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 10px;
+}
+
 @media (max-width: 900px) {
   .grid-form {
     grid-template-columns: 1fr;
