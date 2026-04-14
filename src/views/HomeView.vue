@@ -76,7 +76,12 @@ async function handleLogout() {
 function normalizeAmount(value) {
   const n = Number(value)
   if (Number.isNaN(n)) return value || "-"
+  if (n === 0) return "免费"
   return n.toLocaleString("zh-CN")
+}
+
+function isFreeCourse(course) {
+  return Number(course?.fee) === 0
 }
 
 function billStatusText(status) {
@@ -107,6 +112,47 @@ const canPrevCourse = computed(() => coursePagination.page > 1)
 const canNextCourse = computed(() => coursePagination.page < coursePagination.lastPage)
 const canPrevBill = computed(() => billPagination.page > 1)
 const canNextBill = computed(() => billPagination.page < billPagination.lastPage)
+const courseById = computed(() => {
+  const map = new Map()
+  courses.value.forEach((course) => {
+    if (course?.id !== undefined && course?.id !== null) {
+      map.set(String(course.id), course)
+    }
+  })
+  return map
+})
+
+function getBillCourse(bill) {
+  if (bill?.course) return bill.course
+  const courseId = bill?.course_id ?? bill?.courseId
+  if (courseId === undefined || courseId === null) return null
+  return courseById.value.get(String(courseId)) || null
+}
+
+function getBillCourseName(bill) {
+  return getBillCourse(bill)?.course_name || "-"
+}
+
+function getBillCourseMonth(bill) {
+  return getBillCourse(bill)?.course_month || "-"
+}
+
+function getCourseTeacherName(course) {
+  if (!course) return "-"
+  if (course.teacher?.name) return course.teacher.name
+  if (course.teacher_name) return course.teacher_name
+  if (course.creator?.name) return course.creator.name
+  const teacherId = course.teacher_id ?? course.teacherId ?? course.creator_id
+  if (teacherId !== undefined && teacherId !== null) {
+    return `ID:${teacherId}`
+  }
+  return "-"
+}
+
+function getBillTeacherName(bill) {
+  const course = getBillCourse(bill)
+  return getCourseTeacherName(course)
+}
 
 async function loadDashboardData() {
   dashboardLoading.value = true
@@ -186,6 +232,11 @@ async function handleCreateBill(course) {
   const courseId = course?.id
   const studentId = Number(course?.student_id ?? course?.student?.id)
   if (!courseId) return
+  if (isFreeCourse(course)) {
+    globalError.value = ""
+    globalMessage.value = "免费课程无需创建账单。"
+    return
+  }
   if (!studentId) {
     globalError.value = "课程缺少学生信息，无法创建账单。"
     return
@@ -357,63 +408,70 @@ onBeforeUnmount(() => {
         </form>
       </section>
 
-      <section class="panel">
-        <h2 class="panel-title">课程列表</h2>
-        <table class="table">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>课程名称</th>
-              <th>月份</th>
-              <th>费用</th>
-              <th>学生</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="course in courses" :key="course.id">
-              <td>{{ course.id }}</td>
-              <td>{{ course.course_name }}</td>
-              <td>{{ course.course_month }}</td>
-              <td>{{ normalizeAmount(course.fee) }}</td>
-              <td>{{ course.student?.name || `ID:${course.student_id ?? "-"}` }}</td>
-              <td>
-                <button
-                  class="btn btn-primary btn-small"
-                  :disabled="courseActionLoadingId === course.id"
-                  @click="handleCreateBill(course)"
-                >
-                  {{ courseActionLoadingId === course.id ? "创建中..." : "创建账单" }}
-                </button>
-              </td>
-            </tr>
-            <tr v-if="!courses.length">
-              <td colspan="6" class="empty">暂无课程</td>
-            </tr>
-          </tbody>
-        </table>
-        <div class="table-actions">
-          <button
-            class="btn btn-inline"
-            :disabled="dashboardLoading || !canPrevCourse"
-            @click="changeCoursePage(coursePagination.page - 1)"
-          >
-            上一页
-          </button>
-          <span class="subtle-text">
-            第 {{ coursePagination.page }} / {{ coursePagination.lastPage }} 页，共
-            {{ coursePagination.total }} 条
-          </span>
-          <button
-            class="btn btn-inline"
-            :disabled="dashboardLoading || !canNextCourse"
-            @click="changeCoursePage(coursePagination.page + 1)"
-          >
-            下一页
-          </button>
-        </div>
-      </section>
     </template>
+
+    <section class="panel">
+      <h2 class="panel-title">{{ isTeacher ? "课程列表" : isStudent ? "我的课程" : "课程列表" }}</h2>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>课程名称</th>
+            <th>老师</th>
+            <th>月份</th>
+            <th>费用</th>
+            <th v-if="isTeacher">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="course in courses" :key="course.id">
+            <td>{{ course.id }}</td>
+            <td>{{ course.course_name }}</td>
+            <td>{{ getCourseTeacherName(course) }}</td>
+            <td>{{ course.course_month }}</td>
+            <td>{{ normalizeAmount(course.fee) }}</td>
+            <td v-if="isTeacher">
+              <button
+                class="btn btn-primary btn-small"
+                :disabled="courseActionLoadingId === course.id || isFreeCourse(course)"
+                @click="handleCreateBill(course)"
+              >
+                {{
+                  isFreeCourse(course)
+                    ? "无需创建账单"
+                    : courseActionLoadingId === course.id
+                      ? "创建中..."
+                      : "创建账单"
+                }}
+              </button>
+            </td>
+          </tr>
+          <tr v-if="!courses.length">
+            <td :colspan="isTeacher ? 6 : 5" class="empty">暂无课程</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="table-actions">
+        <button
+          class="btn btn-inline"
+          :disabled="dashboardLoading || !canPrevCourse"
+          @click="changeCoursePage(coursePagination.page - 1)"
+        >
+          上一页
+        </button>
+        <span class="subtle-text">
+          第 {{ coursePagination.page }} / {{ coursePagination.lastPage }} 页，共
+          {{ coursePagination.total }} 条
+        </span>
+        <button
+          class="btn btn-inline"
+          :disabled="dashboardLoading || !canNextCourse"
+          @click="changeCoursePage(coursePagination.page + 1)"
+        >
+          下一页
+        </button>
+      </div>
+    </section>
 
     <section class="panel">
       <h2 class="panel-title">{{ isTeacher ? "我创建的账单" : isStudent ? "我的账单" : "账单列表" }}</h2>
@@ -423,7 +481,6 @@ onBeforeUnmount(() => {
             <th>账单号</th>
             <th>课程</th>
             <th>月份</th>
-            <th>学生</th>
             <th>金额</th>
             <th>状态</th>
             <th>支付时间</th>
@@ -433,9 +490,8 @@ onBeforeUnmount(() => {
         <tbody>
           <tr v-for="bill in bills" :key="bill.id || getBillNo(bill)">
             <td>{{ getBillNo(bill) || "-" }}</td>
-            <td>{{ bill.course?.course_name || "-" }}</td>
-            <td>{{ bill.course?.course_month || "-" }}</td>
-            <td>{{ bill.student?.name || `ID:${bill.student_id ?? "-"}` }}</td>
+            <td>{{ getBillCourseName(bill) }}</td>
+            <td>{{ getBillCourseMonth(bill) }}</td>
             <td>{{ normalizeAmount(bill.amount) }}</td>
             <td>{{ billStatusText(bill.status) }}</td>
             <td>{{ formatPaidAt(bill.paid_at) }}</td>
@@ -452,7 +508,7 @@ onBeforeUnmount(() => {
             </td>
           </tr>
           <tr v-if="!bills.length">
-            <td colspan="8" class="empty">暂无账单</td>
+            <td colspan="7" class="empty">暂无账单</td>
           </tr>
         </tbody>
       </table>
